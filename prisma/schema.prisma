@@ -1,0 +1,235 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ARTIST
+  DIRECTOR
+  ADMIN
+}
+
+enum ProjectStatus {
+  DRAFT
+  IN_PRODUCTION
+  COMPLETED
+}
+
+enum ProjectType {
+  SHORT_FILM
+  SERIES
+  CLIP
+  FEATURE_FILM
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  REVIEW
+  DONE
+  REJECTED
+}
+
+enum TaskType {
+  CONCEPT
+  MODELING
+  RIG
+  ANIMATION
+  AUDIO
+  SFX
+  COMPOSITING
+  RENDERING
+}
+
+enum BannerType {
+  INFO
+  WARNING
+  PROMO
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  AUTO
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(USER)
+  theme     Theme    @default(AUTO)
+  points    Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  refreshTokens      RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  projects           Project[]           @relation("ProjectDirector")
+  assignedTasks      Task[]              @relation("TaskAssignee")
+  participations     Participation[]
+  sentNotifications  Notification[]      @relation("NotificationSender")
+  receivedNotifications Notification[]   @relation("NotificationReceiver")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  used      Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, used])
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  status      ProjectStatus @default(DRAFT)
+  type        ProjectType
+  isPublic    Boolean       @default(false)
+  directorId  String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  director User      @relation("ProjectDirector", fields: [directorId], references: [id])
+  scenes   Scene[]
+
+  @@index([directorId])
+  @@index([status])
+  @@index([isPublic])
+}
+
+model Scene {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  order       Int
+  projectId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([projectId, order])
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  name        String
+  description String?
+  type        TaskType
+  status      TaskStatus @default(OPEN)
+  points      Int
+  sceneId     String
+  assignedToId String?
+  delivery    Json?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  scene      Scene       @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  assignedTo User?       @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  participations Participation[]
+
+  @@index([sceneId])
+  @@index([assignedToId])
+  @@index([status])
+}
+
+model Participation {
+  id        String   @id @default(uuid())
+  userId    String
+  taskId    String
+  points    Int
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  task Task @relation(fields: [taskId], references: [id])
+
+  @@unique([userId, taskId])
+  @@index([userId])
+}
+
+model Banner {
+  id        String     @id @default(uuid())
+  title     String
+  content   String     @db.Text
+  type      BannerType @default(INFO)
+  routes    String[]
+  roles     Role[]
+  startDate DateTime
+  endDate   DateTime
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([active, startDate, endDate])
+}
+
+model EmailTemplate {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  subject   String
+  body      String   @db.Text
+  variables String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaigns EmailCampaign[]
+}
+
+model EmailCampaign {
+  id         String   @id @default(uuid())
+  name       String
+  templateId String
+  filters    Json
+  sent       Boolean  @default(false)
+  sentAt     DateTime?
+  scheduledAt DateTime?
+  createdAt  DateTime @default(now())
+
+  template EmailTemplate @relation(fields: [templateId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  title     String
+  message   String   @db.Text
+  type      String
+  read      Boolean  @default(false)
+  senderId  String?
+  receiverId String
+  createdAt DateTime @default(now())
+
+  sender   User? @relation("NotificationSender", fields: [senderId], references: [id])
+  receiver User  @relation("NotificationReceiver", fields: [receiverId], references: [id])
+
+  @@index([receiverId, read])
+}
